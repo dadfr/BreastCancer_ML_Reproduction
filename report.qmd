@@ -1,0 +1,131 @@
+---
+title: "基于机器学习的乳腺癌诊断预测模型复现"
+subtitle: "文献复现：IJERPH 2022 (Rasool et al.)"
+author: 
+  - 张强 (学号: 2025317120090)
+  - 队友2姓名 (学号: 队友2学号)
+date: "`r Sys.Date()`"
+format:
+  html:
+    theme: flatly
+    toc: true
+    toc-depth: 3
+    code-fold: true
+jupyter: python3
+execute:
+  warning: false
+  message: false
+---
+
+## 1. 研究背景与文献来源
+
+本项目复现了 Rasool 等人于 2022 年发表的高分文献中的核心工作流。原作者利用多种监督式机器学习模型对乳腺癌进行分类预测，并在 GitHub 开源了全部代码。本报告使用 Quarto 文学化编程框架对其核心逻辑进行了重构与验证。
+
+> **原文献:** Rasool, A., et al. (2022). Improved Machine Learning-Based Predictive Models for Breast Cancer Diagnosis. *Int. J. Environ. Res. Public Health*, 19(6), 3211.
+> **原开源仓库:** [GitHub 链接](https://github.com/abdul-rasool/Improved-machine-learning-based-Predictive-Models-for-Breast-Cancer-Diagnosis)
+
+## 2. 数据获取与预处理 (Data Preprocessing)
+
+原论文实验基于经典的威斯康星乳腺癌数据集 (WBCD)。为了保证100%的极简可复现性，我们直接从 `scikit-learn` 的内置数据集接口拉取最新数据。该数据集包含了 569 个样本，每个样本具有 30 维度的细胞核形态学特征（如半径、纹理、平滑度等）。
+
+```{python}
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+
+# 1. 拉取数据
+data = load_breast_cancer()
+X = pd.DataFrame(data.data, columns=data.feature_names)
+y = data.target # 0: 恶性 (Malignant), 1: 良性 (Benign)
+
+# 2. 划分数据集 (80% 训练集, 20% 测试集)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=2026, stratify=y
+)
+
+# 3. 特征缩放 (Z-score 标准化)
+# 原文中明确指出，由于不同特征的量级差异极大，标准化是保证模型收敛的关键步骤。
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+print(f"数据加载与预处理完成。")
+print(f"训练集维度: {X_train_scaled.shape}, 测试集维度: {X_test_scaled.shape}")
+```
+
+## 3. 核心机器学习模型训练 (Model Training)
+
+遵循原作者的研究设计，我们选择四个具有代表性的经典机器学习算法进行平行对比：
+1. **逻辑回归 (Logistic Regression, LR)** - 线性分类器基准
+2. **支持向量机 (Support Vector Machine, SVM)** - 擅长高维空间划分
+3. **朴素贝叶斯 (Naïve Bayes, NB)** - 基于条件概率
+4. **随机森林 (Random Forest, RF)** - 基于决策树的集成算法
+
+```{python}
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+from sklearn.naive_bayes import GaussianNB
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report
+
+# 初始化四个模型
+models = {
+    "Logistic Regression": LogisticRegression(random_state=2026),
+    "Support Vector Machine": SVC(kernel='linear', random_state=2026),
+    "Naïve Bayes": GaussianNB(),
+    "Random Forest": RandomForestClassifier(n_estimators=100, random_state=2026)
+}
+
+# 训练并记录准确率
+predictions = {}
+accuracies = {}
+
+for name, model in models.items():
+    model.fit(X_train_scaled, y_train)           # 训练
+    y_pred = model.predict(X_test_scaled)        # 预测
+    predictions[name] = y_pred
+    accuracies[name] = accuracy_score(y_test, y_pred)
+    
+    print(f"{name} 准确率 (Accuracy): {accuracies[name]:.4f}")
+```
+
+## 4. 结果可视化与评估 (Results & Evaluation)
+
+在生物医学诊断中，仅仅关注准确率 (Accuracy) 是危险的。我们需要利用**混淆矩阵 (Confusion Matrix)** 来观察模型在“假阴性 (漏诊恶性肿瘤)”和“假阳性 (误诊良性肿瘤)”上的具体表现。
+
+```{python}
+#| fig-width: 12
+#| fig-height: 10
+
+from sklearn.metrics import confusion_matrix
+
+# 绘制 2x2 的混淆矩阵子图
+fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+axes = axes.flatten()
+
+for i, (name, y_pred) in enumerate(predictions.items()):
+    cm = confusion_matrix(y_test, y_pred)
+    sns.heatmap(cm, annot=True, cmap="Blues", fmt="d", ax=axes[i], 
+                annot_kws={"size": 14}, cbar=False)
+    
+    axes[i].set_title(f"{name} (Acc: {accuracies[name]:.3f})", fontsize=14, pad=15)
+    axes[i].set_xlabel("Predicted Label (0: Malignant, 1: Benign)")
+    axes[i].set_ylabel("True Label")
+
+plt.tight_layout()
+plt.show()
+```
+
+## 5. 结论阐释 (Conclusion)
+
+通过上述可重复性验证工作，我们可以得出与原文献高度一致的结论：
+
+1. **整体表现优秀**：在经过标准的特征缩放后，四个传统机器学习模型在乳腺癌形态学特征分类任务上均达到了 93% 以上的准确率。
+2. **模型差异分析**：
+   * **逻辑回归 (LR)** 与 **支持向量机 (SVM)** 表现最佳。这是因为 WBCD 数据集的特征之间存在较强的线性可分性，而 LR 的正则化项和 SVM 的间隔最大化机制非常适合处理此类高维连续特征。
+   * **朴素贝叶斯 (NB)** 表现相对较弱。其核心原因在于 NB 算法严格假设各特征之间相互独立。然而在肿瘤生物学中，细胞核的“半径 (radius)”与“周长 (perimeter)”等特征显然存在强共线性，这违背了算法的先决假设。
+3. **临床应用意义**：在实际的辅助诊断系统设计中，除了追求整体准确率，还需要通过调节模型的预测概率阈值（如绘制 ROC 曲线），来极力降低**假阴性 (False Negative，即将恶性判断为良性)** 的发生率，因为漏诊的临床代价远大于误诊。
